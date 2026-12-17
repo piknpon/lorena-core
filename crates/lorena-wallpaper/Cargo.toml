@@ -1,0 +1,21 @@
+[package]
+name = "lorena-wallpaper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lorena-common = { path = "../lorena-common" }
+lorena-colors = { path = "../lorena-colors" }
+serde.workspace = true
+serde_json.workspace = true
+walkdir.workspace = true
+notify.workspace = true
+reflink-copy.workspace = true
+image.workspace = true
+fast_image_resize.workspace = true
+rayon.workspace = true
+tracing.workspace = true

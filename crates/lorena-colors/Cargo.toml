@@ -1,0 +1,16 @@
+[package]
+name = "lorena-colors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lorena-common = { path = "../lorena-common" }
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true
+nix.workspace = true
+tracing.workspace = true

@@ -1,0 +1,23 @@
+# Rust & build outputs
+/target/
+/build/
+
+# Nix build outputs
+result
+result-*
+.direnv/
+
+# AI agents & local assistant config
+.agents/
+.agent/
+.claude/
+.gemini/
+.codex/
+.cursor/
+
+# Secrets & local environment
+.env
+.env.*
+*.secret
+*.key
+*.pem
