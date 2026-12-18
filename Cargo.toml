@@ -6,6 +6,9 @@ members = [
     "crates/lorena-sync",
     "crates/lorena-wallpaper",
     "crates/lorena-launcher",
+    "crates/lorena-sysinfo",
+    "crates/lorena-weather",
+    "crates/lorena-network",
     "crates/lorena-core-bin",
 ]
 

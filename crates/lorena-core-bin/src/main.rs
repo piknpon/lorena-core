@@ -2,12 +2,18 @@ mod cli;
 mod daemon;
 
 use clap::Parser;
-use cli::{Cli, ColorsAction, Commands, LauncherAction, SyncAction, WallpaperAction};
+use cli::{
+    Cli, ColorsAction, Commands, LauncherAction, NetworkAction, SyncAction, SysinfoAction,
+    WallpaperAction, WeatherAction,
+};
 use lorena_colors::ColorEngine;
 use lorena_common::{CoreResult, LorenaPaths};
 use lorena_launcher::LauncherEngine;
+use lorena_network::NetworkEngine;
 use lorena_sync::SyncEngine;
+use lorena_sysinfo::{LedMonitor, SysInfoEngine};
 use lorena_wallpaper::WallpaperEngine;
+use lorena_weather::WeatherEngine;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -28,6 +34,9 @@ fn main() -> ExitCode {
         Commands::Sync { action } => run_sync(paths, action),
         Commands::Wallpaper { action } => run_wallpaper(paths, action),
         Commands::Launcher { action } => run_launcher(paths, action),
+        Commands::Sysinfo { action } => run_sysinfo(paths, action),
+        Commands::Weather { action } => run_weather(paths, action),
+        Commands::Network { action } => run_network(paths, action),
     };
 
     match res {
@@ -185,6 +194,76 @@ fn run_launcher(paths: LorenaPaths, action: LauncherAction) -> CoreResult<()> {
             }
             LauncherAction::Bridge => {
                 daemon::run_ipc_bridge(paths).await?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn run_sysinfo(paths: LorenaPaths, action: SysinfoAction) -> CoreResult<()> {
+    match action {
+        SysinfoAction::Refresh => {
+            let engine = SysInfoEngine::new(paths);
+            engine.refresh_and_publish()?;
+        }
+        SysinfoAction::Status => {
+            let engine = SysInfoEngine::new(paths);
+            let snap = engine.refresh_and_publish()?;
+            println!("{}", serde_json::to_string_pretty(&snap)?);
+        }
+        SysinfoAction::Leds => {
+            let mut leds = LedMonitor::new();
+            leds.publish_now(&paths)?;
+        }
+    }
+    Ok(())
+}
+
+fn run_weather(paths: LorenaPaths, action: WeatherAction) -> CoreResult<()> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    rt.block_on(async move {
+        let engine = WeatherEngine::new(paths);
+        match action {
+            WeatherAction::Refresh { force } => {
+                engine.refresh(force).await?;
+            }
+            WeatherAction::ToggleUnit => {
+                engine.toggle_unit().await?;
+            }
+            WeatherAction::Auto => {
+                engine.use_auto_location().await?;
+            }
+            WeatherAction::SetLocation { name, latitude, longitude, detail } => {
+                engine.select_manual_location(&name, &detail, latitude, longitude).await?;
+            }
+            WeatherAction::Search { query } => {
+                let res = engine.search_locations(&query).await;
+                println!("{}", serde_json::to_string(&res)?);
+            }
+        }
+        Ok(())
+    })
+}
+
+fn run_network(paths: LorenaPaths, action: NetworkAction) -> CoreResult<()> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    rt.block_on(async move {
+        let engine = NetworkEngine::new(paths);
+        match action {
+            NetworkAction::Refresh => {
+                engine.refresh(false).await?;
+            }
+            NetworkAction::Scan => {
+                engine.scan_wifi().await?;
+            }
+            NetworkAction::ToggleWifi => {
+                engine.toggle_wifi().await?;
+            }
+            NetworkAction::Connect { ssid } => {
+                engine.connect_wifi(&ssid).await?;
+            }
+            NetworkAction::Reconnect => {
+                engine.reconnect_ethernet().await?;
             }
         }
         Ok(())

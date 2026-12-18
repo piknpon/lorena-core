@@ -1,0 +1,13 @@
+[package]
+name = "lorena-sysinfo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+lorena-common = { path = "../lorena-common" }
+serde.workspace = true
+tracing.workspace = true

@@ -1,8 +1,12 @@
 use lorena_colors::ColorEngine;
 use lorena_common::{CoreResult, LorenaPaths};
 use lorena_launcher::LauncherEngine;
+use lorena_network::NetworkEngine;
 use lorena_sync::SyncEngine;
+use lorena_sysinfo::{LedMonitor, SysInfoEngine};
 use lorena_wallpaper::WallpaperEngine;
+use lorena_weather::WeatherEngine;
+use notify::event::{AccessKind, AccessMode, EventKind, ModifyKind};
 use notify::{RecursiveMode, Watcher};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,9 +18,60 @@ pub(crate) fn run_daemon(paths: LorenaPaths) -> CoreResult<()> {
     rt.block_on(async move {
         tracing::info!("Starting lorena-core daemon");
 
-        // 1. Publicar estado inicial de Colors y Wallpapers
+        // 1. Publicar estado inicial de Colors, Sysinfo y Wallpapers
         let color_engine = ColorEngine::new(paths.clone());
         let _ = color_engine.refresh_state();
+
+        let sysinfo_paths = paths.clone();
+        tokio::spawn(async move {
+            let sysinfo = SysInfoEngine::new(sysinfo_paths);
+            let mut interval = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                interval.tick().await;
+                let _ = sysinfo.refresh_and_publish();
+            }
+        });
+
+        // LEDs CapsLock/NumLock (0 forks, caché de rutas sysfs, solo escribe al cambiar)
+        let leds_paths = paths.clone();
+        tokio::spawn(async move {
+            let mut leds = LedMonitor::new();
+            let _ = leds.publish_now(&leds_paths);
+            let mut interval = tokio::time::interval(Duration::from_millis(200));
+            let mut ticks: u32 = 0;
+            loop {
+                interval.tick().await;
+                ticks = ticks.wrapping_add(1);
+                if ticks.is_multiple_of(150) {
+                    leds.rescan_devices();
+                }
+                let _ = leds.publish_if_changed(&leds_paths);
+            }
+        });
+
+        // NetworkManager D-Bus (0 forks, estado inicial + refresco suave cada 15s)
+        let net_paths = paths.clone();
+        tokio::spawn(async move {
+            let net = NetworkEngine::new(net_paths);
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            loop {
+                interval.tick().await;
+                let _ = net.refresh(false).await;
+            }
+        });
+
+        // Clima Open-Meteo (caché inmediata al arrancar + refresco cada 20 min)
+        let weather_paths = paths.clone();
+        tokio::spawn(async move {
+            let weather = WeatherEngine::new(weather_paths);
+            let _ = weather.refresh(false).await;
+            let mut interval = tokio::time::interval(Duration::from_secs(1200));
+            interval.tick().await;
+            loop {
+                interval.tick().await;
+                let _ = weather.refresh(true).await;
+            }
+        });
 
         let wp_paths = paths.clone();
         tokio::task::spawn_blocking(move || {
@@ -24,12 +79,14 @@ pub(crate) fn run_daemon(paths: LorenaPaths) -> CoreResult<()> {
             let _ = wp.scan_and_publish("");
         });
 
-        // 2. Watcher notify sobre biblioteca de wallpapers
+        // 2. Watcher notify sobre biblioteca de wallpapers (solo mutaciones, ignora lecturas/metadata)
         let (wp_tx, mut wp_rx) = tokio::sync::mpsc::channel::<()>(8);
         let wp_watch_dir = paths.wallpapers_dir();
         let _ = std::fs::create_dir_all(&wp_watch_dir);
-        let _watcher = notify::recommended_watcher(move |_res| {
-            let _ = wp_tx.try_send(());
+        let _watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if let Ok(ev) = res && is_relevant_wallpaper_event(&ev.kind) {
+                let _ = wp_tx.try_send(());
+            }
         })
         .and_then(|mut w| {
             w.watch(&wp_watch_dir, RecursiveMode::Recursive)?;
@@ -152,4 +209,42 @@ pub(crate) async fn run_ipc_bridge(paths: LorenaPaths) -> CoreResult<()> {
         line.clear();
     }
     Ok(())
+}
+
+/// Filtra eventos de `notify` para ignorar lecturas (`Open`/`Read`/`Close(Read)`) y cambios de metadata (`atime`),
+/// evitando que la vista previa del panel dispare re-escaneos y reescrituras en bucle de `wallpapers.json`.
+fn is_relevant_wallpaper_event(kind: &EventKind) -> bool {
+    matches!(
+        kind,
+        EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
+            | EventKind::Access(AccessKind::Close(AccessMode::Write))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{CreateKind, DataChange, MetadataKind, RemoveKind, RenameMode};
+
+    #[test]
+    fn ignores_read_and_metadata_events() {
+        assert!(!is_relevant_wallpaper_event(&EventKind::Access(AccessKind::Open(AccessMode::Read))));
+        assert!(!is_relevant_wallpaper_event(&EventKind::Access(AccessKind::Read)));
+        assert!(!is_relevant_wallpaper_event(&EventKind::Access(AccessKind::Close(AccessMode::Read))));
+        assert!(!is_relevant_wallpaper_event(&EventKind::Modify(ModifyKind::Metadata(
+            MetadataKind::AccessTime,
+        ))));
+        assert!(!is_relevant_wallpaper_event(&EventKind::Other));
+    }
+
+    #[test]
+    fn accepts_mutation_events() {
+        assert!(is_relevant_wallpaper_event(&EventKind::Create(CreateKind::File)));
+        assert!(is_relevant_wallpaper_event(&EventKind::Remove(RemoveKind::File)));
+        assert!(is_relevant_wallpaper_event(&EventKind::Modify(ModifyKind::Data(DataChange::Content))));
+        assert!(is_relevant_wallpaper_event(&EventKind::Modify(ModifyKind::Name(RenameMode::Both))));
+        assert!(is_relevant_wallpaper_event(&EventKind::Access(AccessKind::Close(AccessMode::Write))));
+    }
 }

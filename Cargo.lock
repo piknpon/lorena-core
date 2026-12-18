@@ -1027,8 +1027,11 @@ dependencies = [
  "lorena-colors",
  "lorena-common",
  "lorena-launcher",
+ "lorena-network",
  "lorena-sync",
+ "lorena-sysinfo",
  "lorena-wallpaper",
+ "lorena-weather",
  "notify",
  "serde",
  "serde_json",
@@ -1052,6 +1055,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lorena-network"
+version = "0.1.0"
+dependencies = [
+ "lorena-common",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "zbus",
+]
+
+[[package]]
 name = "lorena-sync"
 version = "0.1.0"
 dependencies = [
@@ -1063,6 +1078,15 @@ dependencies = [
  "tokio",
  "tracing",
  "zbus",
+]
+
+[[package]]
+name = "lorena-sysinfo"
+version = "0.1.0"
+dependencies = [
+ "lorena-common",
+ "serde",
+ "tracing",
 ]
 
 [[package]]
@@ -1080,6 +1104,17 @@ dependencies = [
  "serde_json",
  "tracing",
  "walkdir",
+]
+
+[[package]]
+name = "lorena-weather"
+version = "0.1.0"
+dependencies = [
+ "lorena-common",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]

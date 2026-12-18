@@ -64,6 +64,10 @@ impl LorenaPaths {
         self.shell_state_dir().join("sync-state.json")
     }
 
+    pub fn weather_state_file(&self) -> PathBuf {
+        self.shell_state_dir().join("weather-state.json")
+    }
+
     pub fn shell_data_dir(&self) -> PathBuf {
         self.data_home.join("eamm-shell")
     }
@@ -112,6 +116,22 @@ impl LorenaPaths {
 
     pub fn runtime_sync_file(&self) -> PathBuf {
         self.runtime_core_dir().join("sync.json")
+    }
+
+    pub fn runtime_sysinfo_file(&self) -> PathBuf {
+        self.runtime_core_dir().join("sysinfo.json")
+    }
+
+    pub fn runtime_leds_file(&self) -> PathBuf {
+        self.runtime_core_dir().join("leds.json")
+    }
+
+    pub fn runtime_weather_file(&self) -> PathBuf {
+        self.runtime_core_dir().join("weather.json")
+    }
+
+    pub fn runtime_network_file(&self) -> PathBuf {
+        self.runtime_core_dir().join("network.json")
     }
 
     pub fn ipc_socket_path(&self) -> PathBuf {

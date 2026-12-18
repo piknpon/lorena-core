@@ -17,6 +17,9 @@ lorena-colors = { path = "../lorena-colors" }
 lorena-sync = { path = "../lorena-sync" }
 lorena-wallpaper = { path = "../lorena-wallpaper" }
 lorena-launcher = { path = "../lorena-launcher" }
+lorena-sysinfo = { path = "../lorena-sysinfo" }
+lorena-weather = { path = "../lorena-weather" }
+lorena-network = { path = "../lorena-network" }
 clap.workspace = true
 notify.workspace = true
 serde.workspace = true

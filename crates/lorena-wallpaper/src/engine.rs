@@ -1,6 +1,8 @@
 use crate::thumbs;
 use lorena_colors::ColorEngine;
-use lorena_common::{CoreError, CoreResult, LorenaPaths, read_json_optional, write_json_atomic};
+use lorena_common::{
+    CoreError, CoreResult, LorenaPaths, read_json_optional, write_atomic, write_json_atomic,
+};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -150,6 +152,18 @@ fn is_supported_image(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn sort_wallpapers(wallpapers: &mut [WallpaperItem], sort_mode: &str) {
+    match sort_mode {
+        "az" => wallpapers.sort_by(|a, b| {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
+        }),
+        "za" => wallpapers.sort_by(|a, b| {
+            b.name.to_lowercase().cmp(&a.name.to_lowercase()).then_with(|| b.name.cmp(&a.name))
+        }),
+        _ => wallpapers.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.name.cmp(&b.name))),
+    }
+}
+
 pub struct WallpaperEngine {
     paths: LorenaPaths,
 }
@@ -200,7 +214,7 @@ impl WallpaperEngine {
         false
     }
 
-    pub fn scan_and_publish(&self, status_msg: &str) -> CoreResult<WallpaperCatalogState> {
+    fn collect_catalog(&self, status_msg: &str) -> WallpaperCatalogState {
         let lib_dir = self.paths.wallpapers_dir();
         let _ = fs::create_dir_all(lib_dir.join("general"));
 
@@ -258,13 +272,12 @@ impl WallpaperEngine {
             })
             .collect();
 
-        wallpapers.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| a.name.cmp(&b.name)));
-
         let (engine_bin, daemon_bin) = detect_engine();
         let daemon_ready = self.query_daemon(engine_bin);
         let state = self.load_home_state();
+        sort_wallpapers(&mut wallpapers, &state.sort_mode);
 
-        let catalog = WallpaperCatalogState {
+        WallpaperCatalogState {
             engine_bin: engine_bin.to_string(),
             daemon_bin: daemon_bin.to_string(),
             engine_available: !engine_bin.is_empty(),
@@ -277,9 +290,18 @@ impl WallpaperEngine {
             categories: categories.into_iter().collect(),
             wallpapers,
             state,
-        };
+        }
+    }
 
-        write_json_atomic(&self.paths.runtime_wallpapers_file(), &catalog)?;
+    pub fn scan_and_publish(&self, status_msg: &str) -> CoreResult<WallpaperCatalogState> {
+        let catalog = self.collect_catalog(status_msg);
+        let runtime_file = self.paths.runtime_wallpapers_file();
+        let mut json = serde_json::to_string_pretty(&catalog)?;
+        json.push('\n');
+        let unchanged = fs::read_to_string(&runtime_file).ok().as_deref() == Some(json.as_str());
+        if !unchanged {
+            write_atomic(&runtime_file, json.as_bytes())?;
+        }
         Ok(catalog)
     }
 
@@ -338,7 +360,7 @@ impl WallpaperEngine {
     }
 
     pub fn step_wallpaper(&self, delta: isize) -> CoreResult<WallpaperCatalogState> {
-        let cat = self.scan_and_publish("")?;
+        let cat = self.collect_catalog("");
         let pool: Vec<&WallpaperItem> = if cat.state.active_category == "todas" {
             cat.wallpapers.iter().collect()
         } else {
@@ -348,7 +370,7 @@ impl WallpaperEngine {
         };
 
         if pool.is_empty() {
-            return Ok(cat);
+            return self.scan_and_publish("");
         }
 
         let cur_idx = pool.iter().position(|w| w.path == cat.state.current_wallpaper);
@@ -368,10 +390,16 @@ impl WallpaperEngine {
     }
 
     pub fn random_wallpaper(&self) -> CoreResult<WallpaperCatalogState> {
-        let cat = self.scan_and_publish("")?;
-        let pool = &cat.wallpapers;
+        let cat = self.collect_catalog("");
+        let pool: Vec<&WallpaperItem> = if cat.state.active_category == "todas" {
+            cat.wallpapers.iter().collect()
+        } else {
+            let filtered: Vec<&WallpaperItem> =
+                cat.wallpapers.iter().filter(|w| w.category == cat.state.active_category).collect();
+            if filtered.is_empty() { cat.wallpapers.iter().collect() } else { filtered }
+        };
         if pool.is_empty() {
-            return Ok(cat);
+            return self.scan_and_publish("");
         }
         if pool.len() == 1 {
             return self.set_wallpaper(&pool[0].path, false);
@@ -534,5 +562,27 @@ mod tests {
         assert!(is_supported_image(Path::new("art.jxl")));
         assert!(!is_supported_image(Path::new("notes.md")));
         assert!(!is_supported_image(Path::new("Makefile")));
+    }
+
+    #[test]
+    fn sort_wallpapers_respects_mode() {
+        let mk = |name: &str, mtime: u64| WallpaperItem {
+            path: format!("/tmp/{name}"),
+            file_url: format!("file:///tmp/{name}"),
+            thumb_url: format!("file:///tmp/{name}"),
+            name: name.into(),
+            category: "general".into(),
+            mtime,
+        };
+        let mut items = vec![mk("b.png", 10), mk("A.png", 30), mk("c.png", 20)];
+
+        sort_wallpapers(&mut items, "az");
+        assert_eq!(items.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["A.png", "b.png", "c.png"]);
+
+        sort_wallpapers(&mut items, "za");
+        assert_eq!(items.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["c.png", "b.png", "A.png"]);
+
+        sort_wallpapers(&mut items, "recent");
+        assert_eq!(items.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["A.png", "c.png", "b.png"]);
     }
 }

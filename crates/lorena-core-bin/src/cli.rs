@@ -35,6 +35,21 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: LauncherAction,
     },
+    /// Snapshot pasivo de información del sistema (SystemInfoService / OsdService LEDs)
+    Sysinfo {
+        #[command(subcommand)]
+        action: SysinfoAction,
+    },
+    /// Motor de clima Open-Meteo + geocoding + caché (WeatherService)
+    Weather {
+        #[command(subcommand)]
+        action: WeatherAction,
+    },
+    /// Motor de red NetworkManager vía D-Bus (NetworkService)
+    Network {
+        #[command(subcommand)]
+        action: NetworkAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -141,4 +156,47 @@ pub(crate) enum LauncherAction {
     Reindex,
     /// Puente persistente stdin/stdout ↔ Unix socket IPC (0 forks por tecla desde QML)
     Bridge,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum SysinfoAction {
+    /// Actualiza y publica `$XDG_RUNTIME_DIR/lorena-core/sysinfo.json`
+    Refresh,
+    /// Imprime el snapshot actual en JSON por stdout
+    Status,
+    /// Lee y publica `$XDG_RUNTIME_DIR/lorena-core/leds.json` (CapsLock/NumLock)
+    Leds,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum WeatherAction {
+    Refresh {
+        #[arg(long)]
+        force: bool,
+    },
+    ToggleUnit,
+    Auto,
+    SetLocation {
+        name: String,
+        #[arg(allow_hyphen_values = true)]
+        latitude: f64,
+        #[arg(allow_hyphen_values = true)]
+        longitude: f64,
+        #[arg(long, default_value = "")]
+        detail: String,
+    },
+    Search {
+        query: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum NetworkAction {
+    Refresh,
+    Scan,
+    ToggleWifi,
+    Connect {
+        ssid: String,
+    },
+    Reconnect,
 }
